@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""
+groq — CLI/REPL para generar proyectos con Groq AI.
+
+  groq                          → abre el REPL interactivo
+  groq build "tarea"            → genera un proyecto y sale
+  groq build "tarea" -f         → genera, corrige si falla, y sale
+  groq balance                  → muestra el crédito y sale
+  groq history                  → muestra experiencias acumuladas y sale
+  groq config                   → muestra la configuración actual
+  groq config set-key           → guarda una nueva API key
+
+  groq --debug <comando>        → activa debug.log paso a paso en el dir actual
+"""
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+if sys.platform == "win32":
+    os.system("")  # habilita secuencias ANSI en la consola de Windows 10+
+
+
+def _require_api_key() -> str:
+    key = os.getenv("GROQ_API_KEY")
+    if key:
+        return key
+    from core.config import load_api_key, prompt_and_save
+    key = load_api_key()
+    return key if key else prompt_and_save()
+
+
+def _legacy(argv: list):
+    """Modo legacy para scripting: groq build/balance/history/config + args."""
+    import argparse
+    from core.rules import load_rules
+    from cli.commands import run_build, run_balance, run_history
+
+    parser = argparse.ArgumentParser(prog="groq",
+                                     description="Genera proyectos con Groq AI")
+    sub = parser.add_subparsers(dest="command", metavar="comando")
+    sub.required = True
+
+    sub.add_parser("help", help="Muestra ayuda").set_defaults(func=lambda _: print(__doc__))
+
+    p_bal = sub.add_parser("balance", help="Muestra el crédito")
+    p_bal.set_defaults(func=lambda a: run_balance(_require_api_key()))
+
+    p_hist = sub.add_parser("history", help="Muestra experiencias acumuladas")
+    p_hist.set_defaults(func=lambda a: run_history())
+
+    p_build = sub.add_parser("build", help="Genera un proyecto completo")
+    p_build.add_argument("task", nargs="*", metavar="TAREA")
+    p_build.add_argument("-t", "--task-file", metavar="ARCHIVO",
+                         help="Carga la descripción de la tarea desde un archivo de texto")
+    p_build.add_argument("-o", "--output", metavar="DIR")
+    p_build.add_argument("-n", "--name", default="", metavar="NOMBRE",
+                         help="Nombre del directorio del proyecto")
+    p_build.add_argument("--model", default="llama-3.3-70b-versatile", metavar="MODELO")
+    p_build.add_argument("-f", "--auto-fix", action="store_true",
+                         help="Corregir automáticamente si la evaluación falla")
+    p_build.add_argument("-v", "--verbose", action="store_true")
+
+    def do_build(args):
+        api_key = _require_api_key()
+        if args.task_file:
+            task_path = Path(args.task_file)
+            if not task_path.exists():
+                print(f"❌ Archivo no encontrado: {task_path}")
+                return
+            task = task_path.read_text(encoding="utf-8").strip()
+            if not task:
+                print(f"❌ El archivo está vacío: {task_path}")
+                return
+            print(f"📄 Tarea cargada desde: {task_path}")
+        elif args.task:
+            task = " ".join(args.task)
+        else:
+            print("❌ Especificá una tarea o usá -t <archivo>")
+            return
+        output_dir = args.output or str(Path.cwd())
+        rules = load_rules(Path.cwd() / ".groqrules", Path(output_dir) / ".groqrules")
+        run_build(
+            task=task, api_key=api_key,
+            output_dir=output_dir, model=args.model,
+            root_is_output_dir=args.output is not None,
+            rules=rules, verbose=args.verbose,
+            auto_fix=getattr(args, "auto_fix", False),
+            project_name=args.name,
+        )
+
+    p_build.set_defaults(func=do_build)
+
+    # ── ask ──────────────────────────────────────────────────────────────────
+    p_ask = sub.add_parser("ask", help="Hace una pregunta sin generar proyecto")
+    p_ask.add_argument("question", nargs="+", metavar="PREGUNTA")
+    p_ask.add_argument("--model", default="llama-3.3-70b-versatile", metavar="MODELO")
+
+    def do_ask(args):
+        from cli.commands import run_ask
+        run_ask(" ".join(args.question), _require_api_key(), model=args.model)
+
+    p_ask.set_defaults(func=do_ask)
+
+    # ── update ───────────────────────────────────────────────────────────────
+    p_upd = sub.add_parser("update", help="Modifica el proyecto del directorio actual")
+    p_upd.add_argument("change", nargs="+", metavar="CAMBIO")
+    p_upd.add_argument("--model", default="llama-3.3-70b-versatile", metavar="MODELO")
+
+    def do_update(args):
+        from core.rules import load_rules
+        from cli.commands import run_update
+        run_update(" ".join(args.change), _require_api_key(), Path.cwd(),
+                   model=args.model, rules=load_rules(Path.cwd() / ".groqrules"))
+
+    p_upd.set_defaults(func=do_update)
+
+    # ── doctor ───────────────────────────────────────────────────────────────
+    p_doc = sub.add_parser("doctor", help="Verifica que todo esté configurado correctamente")
+
+    def do_doctor(args):
+        from cli.commands import run_doctor
+        run_doctor()
+
+    p_doc.set_defaults(func=do_doctor)
+
+    # ── serve ────────────────────────────────────────────────────────────────
+    p_srv = sub.add_parser("serve", help="Inicia el servidor web para usar groq desde el celular")
+    p_srv.add_argument("--port", type=int, default=8000, metavar="PUERTO")
+    p_srv.add_argument("--https", action="store_true", dest="use_https",
+                       help="Activa HTTPS para instalar la app en el celular")
+    p_srv.add_argument("--tunnel", action="store_true", dest="use_tunnel",
+                       help="Crea un túnel HTTPS público (recomendado para instalar como PWA)")
+
+    def do_serve(args):
+        from cli.commands import run_serve
+        run_serve(port=args.port, use_https=args.use_https, use_tunnel=args.use_tunnel)
+
+    p_srv.set_defaults(func=do_serve)
+
+    # ── upgrade ──────────────────────────────────────────────────────────────
+    p_upg = sub.add_parser("upgrade", help="Actualiza groq CLI desde GitHub")
+
+    def do_upgrade(args):
+        from cli.commands import run_upgrade
+        run_upgrade()
+
+    p_upg.set_defaults(func=do_upgrade)
+
+    # ── show ─────────────────────────────────────────────────────────────────
+    p_show = sub.add_parser("show", help="Muestra el contexto del proyecto actual")
+
+    def do_show(args):
+        from cli.commands import run_show
+        run_show(Path.cwd())
+
+    p_show.set_defaults(func=do_show)
+
+    # ── config ───────────────────────────────────────────────────────────────
+    p_cfg = sub.add_parser("config", help="Muestra o modifica la configuración")
+    p_cfg_sub = p_cfg.add_subparsers(dest="config_cmd", metavar="opción")
+    p_cfg_sub.add_parser("set-key", help="Guarda una nueva API key")
+    p_cfg_sub.add_parser("set-lang", help="Cambia el idioma de las respuestas")
+
+    def do_config(args):
+        from core.config import prompt_and_save, prompt_and_save_language, show_config
+        cfg_cmd = getattr(args, "config_cmd", None)
+        if cfg_cmd == "set-key":
+            prompt_and_save()
+        elif cfg_cmd == "set-lang":
+            prompt_and_save_language()
+        else:
+            show_config()
+
+    p_cfg.set_defaults(func=do_config)
+
+    args = parser.parse_args(argv)
+    args.func(args)
+
+
+def main():
+    argv = sys.argv[1:]
+
+    from core.updater import start as _start_update_check
+    _update = _start_update_check()
+
+    if "--debug" in argv:
+        argv = [a for a in argv if a != "--debug"]
+        os.environ["DEEP_DEBUG"] = "1"
+        import core.debug as _dbg
+        _dbg.init()
+        _dbg.log("INIT", f"groq  pid={os.getpid()}  args={sys.argv[1:]}")
+
+    if argv:
+        _legacy(argv)
+        notice = _update.get(timeout=0.3)
+        if notice:
+            print(notice)
+    else:
+        from cli.repl import run
+        run(_require_api_key(), update_notice=_update.get(timeout=1.5))
+
+
+if __name__ == "__main__":
+    main()

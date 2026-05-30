@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68,<77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "groq-builder"
+version = "0.1.0"
+description = "CLI/REPL para generar proyectos completos usando la API de Groq"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+authors = [
+    { name = "Cynchro Labs", email = "alexissaucedo@gmail.com" }
+]
+keywords = ["groq", "ai", "cli", "code-generation", "llm"]
+dependencies = [
+    "groq>=0.5.0",
+    "requests>=2.28",
+    "prompt_toolkit",
+    "rich>=13.0.0",
+]
+
+[project.optional-dependencies]
+serve = ["fastapi", "uvicorn[standard]", "python-multipart"]
+https = ["trustme", "qrcode"]
+all = ["fastapi", "uvicorn[standard]", "python-multipart", "trustme", "qrcode"]
+
+[project.scripts]
+groq = "deep:main"
+
+[tool.setuptools]
+py-modules = ["deep"]
+
+[tool.setuptools.packages.find]
+include = ["cli*", "core*", "pwa*"]
+
+[tool.setuptools.package-data]
+pwa = ["static/*"]

@@ -1,0 +1,15 @@
+groq-builder/
+├── groq/
+│   ├── __init__.py
+│   ├── deep.py              # Entrypoint CLI
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── client.py        # Cliente Groq API
+│   │   ├── system.py        # Sistema de aprendizaje
+│   │   └── config.py        # Gestión de configuración
+│   └── cli/
+│       ├── __init__.py
+│       └── repl.py          # REPL interactivo
+├── pyproject.toml
+├── install.sh
+└── README.md
